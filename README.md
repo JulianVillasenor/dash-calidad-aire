@@ -208,6 +208,8 @@ de las imágenes en cada `push` a `main` y pull request.
 7. **Monitoreo:** salud, versión, predicciones persistidas y alerta de deriva.
 8. **CI:** pruebas y construcción automática en GitHub Actions.
 
-Las evidencias están en [`docs/MLOPS.md`](docs/MLOPS.md). El borrador para la
-publicación está en [`docs/medium-draft.md`](docs/medium-draft.md); después de
-publicarlo debe agregarse aquí el enlace definitivo de Medium.
+Las evidencias están en [`docs/MLOPS.md`](docs/MLOPS.md). El desarrollo completo,
+la metodología, los resultados y la aplicación de las etapas de MLOps se describen
+en el artículo técnico
+[De datos atmosféricos a una solución MLOps reproducible](https://medium.com/@julianvillaseno/de-datos-atmosf%C3%A9ricos-a-una-soluci%C3%B3n-mlops-reproducible-d0fa21c242ba?sharedUserId=julianvillaseno),
+publicado en Medium.
