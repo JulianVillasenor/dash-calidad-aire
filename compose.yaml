@@ -1,7 +1,7 @@
 services:
   database:
     image: mysql:8.4
-    environment:
+    environment: &mysql_environment
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Define MYSQL_ROOT_PASSWORD en .env}
       MYSQL_DATABASE: aire
       MYSQL_USER: aire_user
@@ -17,13 +17,26 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  migrate:
+    image: mysql:8.4
+    environment:
+      <<: *mysql_environment
+      MYSQL_PWD: ${MYSQL_PASSWORD:?Define MYSQL_PASSWORD en .env}
+    volumes:
+      - ./mysql:/schema:ro
+    command: ["sh", "-c", "mysql -h database -u \"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" < /schema/01-init.sql"]
+    depends_on:
+      database:
+        condition: service_healthy
+    restart: "no"
+
   api:
     build:
       context: .
       dockerfile: Dockerfile.api
     image: api-ubuntu-aire:local
     command: ["python3", "collector.py"]
-    environment: &common_environment
+    environment: &app_environment
       DB_HOST: database
       DB_PORT: "3306"
       DB_NAME: aire
@@ -33,9 +46,52 @@ services:
       LONGITUDE: ${LONGITUDE:--99.1332}
       LOCATION_NAME: ${LOCATION_NAME:-Ciudad de México}
       COLLECT_INTERVAL_SECONDS: ${COLLECT_INTERVAL_SECONDS:-900}
+      HISTORY_DAYS: ${HISTORY_DAYS:-90}
     depends_on:
-      database:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  trainer:
+    build:
+      context: .
+      dockerfile: Dockerfile.ml
+    image: ml-aire:local
+    command: ["python", "train_model.py"]
+    environment:
+      <<: *app_environment
+      MODEL_PATH: /models/pm25_model.joblib
+      TRAIN_MAX_ATTEMPTS: "30"
+    volumes:
+      - model_data:/models
+    depends_on:
+      api:
+        condition: service_started
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  model-api:
+    build:
+      context: .
+      dockerfile: Dockerfile.ml
+    image: ml-aire:local
+    command: ["uvicorn", "model_api:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      <<: *app_environment
+      MODEL_PATH: /models/pm25_model.joblib
+    volumes:
+      - model_data:/models:ro
+    depends_on:
+      trainer:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     restart: unless-stopped
 
   dash:
@@ -45,13 +101,13 @@ services:
     ports:
       - "127.0.0.1:8050:8050"
     environment:
-      <<: *common_environment
+      <<: *app_environment
+      MODEL_API_URL: http://model-api:8000
     depends_on:
-      database:
+      model-api:
         condition: service_healthy
-      api:
-        condition: service_started
     restart: unless-stopped
 
 volumes:
   air_quality_data:
+  model_data:

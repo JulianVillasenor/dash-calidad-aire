@@ -1,6 +1,6 @@
 # Monitor de calidad del aire con Docker
 
-Prototipo académico que obtiene información horaria de contaminación atmosférica,
+Obtiene información horaria de contaminación atmosférica,
 la conserva en MySQL y permite explorarla en un dashboard. La fuente externa es la
 [API Air Quality de Open-Meteo](https://open-meteo.com/en/docs/air-quality-api), que
 no requiere clave para este uso de demostración.
@@ -96,18 +96,13 @@ docker compose up -d --force-recreate api dash
 4. Abrir el dashboard y cambiar contaminante y periodo. Las tarjetas y la gráfica
    se recalculan con los registros recuperados de MySQL.
 
-## Guion breve para la exposición
-
-- **Necesidad:** transformar datos atmosféricos horarios en información visual
-  consultable para detectar cambios y episodios de contaminación.
-- **API:** Open-Meteo Air Quality; entrega JSON horario por latitud y longitud, sin
-  API key para la demostración.
-- **Arquitectura:** recolector, base y visualizador son procesos independientes;
-  Docker Compose configura red, variables, orden de inicio y persistencia.
-- **Base:** una fila por ubicación y hora; índice temporal para consultas y clave
-  única para evitar duplicados.
-- **Demostración:** logs del recolector, consulta SQL y filtros del dashboard.
-
+## Comandos docker
+| Comando |	Función |
+docker compose ps	 | Ver los contenedores y sus estados.
+docker compose stop	| Detener los servicios sin eliminarlos.
+docker compose start |	Volver a iniciar los contenedores.
+docker compose down	| Eliminar contenedores y red, conservando los datos del volumen.
+docker compose logs -f api |	Observar la actividad del recolector.
 ## Operación y solución de problemas
 
 ```powershell
@@ -135,3 +130,84 @@ docker compose down -v          # elimina también los datos; acción irreversib
 - `collector.py`: consumo de la API y carga idempotente.
 - `mysql/01-init.sql`: esquema inicial.
 - `app.py`: consulta de MySQL y visualización interactiva.
+
+## Extensión de Ciencia de Datos y MLOps
+
+El objetivo analítico es **predecir la concentración de PM2.5 de la siguiente
+hora**. El modelo utiliza el valor actual de PM2.5, los demás contaminantes y
+características cíclicas de hora y día de la semana. El conjunto se divide en
+orden cronológico: 80 % para entrenamiento y 20 % para prueba, evitando mezclar
+observaciones futuras en el entrenamiento.
+
+La solución compara un `RandomForestRegressor` reproducible (`random_state=42`)
+contra un baseline de persistencia. Se registran MAE, RMSE, R², tamaño de los
+conjuntos y versión del modelo. El artefacto se almacena en el volumen Docker
+`model_data`.
+
+### Servicios
+
+| Servicio | Función |
+|---|---|
+| `database` | MySQL con mediciones, ejecuciones y predicciones. |
+| `migrate` | Aplica el esquema de forma idempotente. |
+| `api` | Obtiene hasta 90 días de datos desde Open-Meteo. |
+| `trainer` | Prepara datos, entrena, evalúa y versiona el modelo. |
+| `model-api` | Despliega inferencias mediante FastAPI. |
+| `dash` | Visualiza datos, predicción, métricas y deriva. |
+
+### Ejecución reproducible
+
+```powershell
+git clone https://github.com/JulianVillasenor/dash-calidad-aire.git
+cd dash-calidad-aire
+Copy-Item .env.example .env
+# Editar las dos contraseñas de .env
+docker compose up -d --build
+docker compose ps
+```
+
+- Dashboard: <http://localhost:8050>
+- API del modelo: <http://localhost:8000/docs>
+- Salud y versión: <http://localhost:8000/health>
+
+Para generar una inferencia manual:
+
+```powershell
+Invoke-RestMethod -Method Post http://localhost:8000/predict/latest
+```
+
+Para reentrenar con los datos acumulados:
+
+```powershell
+docker compose run --rm trainer
+docker compose restart model-api dash
+```
+
+### Pruebas y automatización
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt -r requirements-ml.txt -r requirements-dev.txt
+pytest -q
+```
+
+GitHub Actions ejecuta compilación, pruebas, validación de Compose y construcción
+de las imágenes en cada `push` a `main` y pull request.
+
+### Etapas de MLOps aplicadas
+
+1. **Ingesta y validación:** consulta periódica, timeout, claves únicas y rechazo
+   de respuestas vacías.
+2. **Preparación:** orden cronológico, eliminación de duplicados, control de huecos
+   y variables temporales reproducibles.
+3. **Entrenamiento:** script no interactivo, semilla fija y configuración externa.
+4. **Evaluación:** partición temporal, MAE, RMSE, R² y baseline.
+5. **Versionado:** identificador UTC, métricas JSON y registro en MySQL.
+6. **Despliegue:** API FastAPI y artefacto compartido de solo lectura.
+7. **Monitoreo:** salud, versión, predicciones persistidas y alerta de deriva.
+8. **CI:** pruebas y construcción automática en GitHub Actions.
+
+Las evidencias están en [`docs/MLOPS.md`](docs/MLOPS.md). El borrador para la
+publicación está en [`docs/medium-draft.md`](docs/medium-draft.md); después de
+publicarlo debe agregarse aquí el enlace definitivo de Medium.

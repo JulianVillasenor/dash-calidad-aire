@@ -20,6 +20,7 @@ def configuracion():
         "longitude": float(os.getenv("LONGITUDE", "-99.1332")),
         "location": os.getenv("LOCATION_NAME", "Ciudad de México"),
         "interval": max(60, int(os.getenv("COLLECT_INTERVAL_SECONDS", "900"))),
+        "history_days": min(92, max(2, int(os.getenv("HISTORY_DAYS", "90")))),
     }
 
 
@@ -27,7 +28,7 @@ def descargar(cfg):
     respuesta = requests.get(
         API_URL,
         params={"latitude": cfg["latitude"], "longitude": cfg["longitude"],
-                "hourly": ",".join(VARIABLES), "past_days": 2,
+                "hourly": ",".join(VARIABLES), "past_days": cfg["history_days"],
                 "forecast_days": 1, "timezone": "UTC"},
         timeout=30,
     )

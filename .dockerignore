@@ -3,3 +3,9 @@
 mysql/
 __pycache__/
 README.md
+.git/
+.github/
+docs/
+tests/
+.venv/
+*.joblib

@@ -27,3 +27,5 @@ Thumbs.db
 # Registros y archivos temporales
 *.log
 *.tmp
+*.joblib
+*.metrics.json
